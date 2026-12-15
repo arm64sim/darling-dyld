@@ -6084,8 +6084,24 @@ static const char* useSimulatorDyld(int fd, const macho_header* mainExecutableMH
 	info.imageLoadAddress = (mach_header*)loadAddress;
 	info.imageFilePath	  = strdup(dyldPath);
 	info.imageFileModDate = sb.st_mtime;
+#if __arm64__
+	// arm64sim: the main executable first, as the host dyld's list starts on a Mac: dyld_sim adds every other image
+	// but not that one. lldb takes the program from this list, and so does code reading its own process's list through
+	// task_info(TASK_DYLD_INFO) (crash reporters); libarm64jit's copy of the list does the same on x86-64 hosts.
+	const char* mainPath = _simple_getenv(apple, "executable_path");
+	if ( mainPath == NULL )
+		mainPath = apple[0];
+	dyld_image_info infos[2];
+	infos[0].imageLoadAddress = (mach_header*)mainExecutableMH;
+	infos[0].imageFilePath	  = strdup(mainPath);
+	infos[0].imageFileModDate = 0;
+	infos[1] = info;
+	addImagesToAllImages(2, infos);
+	dyld::gProcessInfo->notification(dyld_image_adding, 2, infos);
+#else
 	addImagesToAllImages(1, &info);
 	dyld::gProcessInfo->notification(dyld_image_adding, 1, &info);
+#endif
 
 	fsid_t fsid = {{0, 0}};
 	fsobj_id_t fsobj = {0};
